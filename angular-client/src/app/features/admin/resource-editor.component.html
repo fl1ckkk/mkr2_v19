@@ -1,0 +1,98 @@
+@if (loadError(); as e) {
+  @if (e.status === 404) { <app-not-found what="заняття для редагування не знайдено" /> }
+  @else { <app-status-panel kind="error" title="Не вдалося завантажити заняття" [error]="e"><a routerLink="/catalog">До каталогу</a></app-status-panel> }
+} @else {
+<section aria-labelledby="ed-title">
+  <h1 id="ed-title">{{ isEdit ? 'Редагування: ' + (base()?.title ?? '') : 'Нове творче заняття' }}</h1>
+  <p class="muted">Демо-редактор (X-Demo-Role: editor) — навчальна імітація, не справжній захист.
+    @if (base(); as b) { Версія чернетки: v{{ b.version }}. }</p>
+
+  @if (conflict(); as latest) {
+    <app-status-panel kind="error" title="Конфлікт версій (409)" [error]="submitError() ?? undefined">
+      <p>Заняття змінив інший користувач: на сервері v{{ latest.version }}. Ваше введення збережено.</p>
+      <p>На сервері зараз: «{{ latest.title }}», {{ latest.priceMinor | money }}, вільно {{ latest.available }}, складність {{ latest.details.difficulty | difficultyLabel }}.</p>
+      <div class="row">
+        <button type="button" class="primary" (click)="keepMine()">Залишити мої зміни поверх v{{ latest.version }}</button>
+        <button type="button" (click)="discardMine()">Відкинути чернетку й завантажити v{{ latest.version }}</button>
+      </div>
+    </app-status-panel>
+  } @else if (submitError(); as e) {
+    <app-status-panel kind="error" title="Не збережено" [error]="e" />
+  }
+  @if (savedMessage()) { <app-status-panel kind="info" [title]="savedMessage()!" /> }
+
+  <form class="form" novalidate appFocusFirstInvalid [formGroup]="form" (ngSubmit)="save()">
+    <div class="field">
+      <label for="r-title">Назва *</label>
+      <input id="r-title" formControlName="title" [attr.aria-invalid]="!!err('title')" aria-describedby="err-title" />
+      <app-field-error fieldId="err-title" [message]="err('title')" />
+    </div>
+    <div class="field">
+      <label for="r-cat">Вид творчості *</label>
+      <select id="r-cat" formControlName="categoryId" [attr.aria-invalid]="!!err('categoryId')" aria-describedby="err-cat">
+        <option value="">— оберіть —</option>
+        @for (c of categories(); track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+      </select>
+      <app-field-error fieldId="err-cat" [message]="err('categoryId') ? 'Оберіть вид творчості.' : null" />
+    </div>
+    <div class="field">
+      <label for="r-price">Ціна за місце, грн *</label>
+      <input id="r-price" inputmode="decimal" formControlName="priceUah" [attr.aria-invalid]="!!err('priceUah')" aria-describedby="err-price" />
+      <small class="muted">0 — безкоштовне заняття. До 2 знаків після коми.</small>
+      <app-field-error fieldId="err-price" [message]="err('priceUah')" />
+    </div>
+    <div class="field">
+      <label for="r-avail">Вільні місця учасника *</label>
+      <input id="r-avail" type="number" min="0" step="1" formControlName="available" [attr.aria-invalid]="!!err('available')" aria-describedby="err-avail" />
+      <app-field-error fieldId="err-avail" [message]="err('available')" />
+    </div>
+    <div formGroupName="details">
+      <div class="field">
+        <label for="r-starts">Початок (ваша зона: {{ timeZone }}) *</label>
+        <input id="r-starts" type="datetime-local" formControlName="startsAt" [attr.aria-invalid]="!!err('details.startsAt')" aria-describedby="err-starts" />
+        <small class="muted">API зберігає момент в UTC; фільтр дат каталогу працює за UTC-днем.</small>
+        <app-field-error fieldId="err-starts" [message]="err('details.startsAt')" />
+      </div>
+      <fieldset class="field" [attr.aria-invalid]="!!err('details.difficulty')" aria-describedby="err-diff">
+        <legend>Складність *</legend>
+        @for (d of difficulties; track d) {
+          <label class="inline"><input type="radio" formControlName="difficulty" [value]="d" [class.ng-invalid]="!!err('details.difficulty')" /> {{ d | difficultyLabel }}</label>
+        }
+        <app-field-error fieldId="err-diff" [message]="err('details.difficulty')" />
+      </fieldset>
+    </div>
+    <div class="field">
+      <label for="r-desc">Опис</label>
+      <textarea id="r-desc" rows="3" formControlName="description" [attr.aria-invalid]="!!err('description')" aria-describedby="err-desc"></textarea>
+      <app-field-error fieldId="err-desc" [message]="err('description')" />
+    </div>
+
+    <fieldset class="field" formArrayName="tags" aria-describedby="err-tags">
+      <legend>Теги ({{ form.controls.tags.length }}/{{ maxTags }})</legend>
+      <ul class="tag-rows">
+        <!-- track за самим FormControl: ідентичність рядка зберігається після removeAt. -->
+        @for (ctrl of form.controls.tags.controls; track ctrl; let i = $index) {
+          <li>
+            <label class="sr-only" [for]="'tag-' + i">Тег {{ i + 1 }}</label>
+            <input [id]="'tag-' + i" [formControlName]="i" maxlength="40" [attr.aria-invalid]="!!err('tags.' + i)" [attr.aria-describedby]="'tag-err-' + i" />
+            <button type="button" [attr.aria-label]="'Видалити тег ' + (i + 1)" (click)="removeTag(i)">✕</button>
+            <app-field-error [fieldId]="'tag-err-' + i" [message]="err('tags.' + i)" />
+          </li>
+        }
+      </ul>
+      <button type="button" (click)="addTag()">+ Додати тег</button>
+      <app-field-error fieldId="err-tags" [message]="err('tags')" />
+    </fieldset>
+
+    <div class="row">
+      <button type="submit" class="primary" [disabled]="saving()" [attr.aria-busy]="saving()">{{ saving() ? 'Збереження…' : 'Зберегти' }}</button>
+      <a [routerLink]="base() ? ['/catalog', base()!.id] : ['/catalog']">Скасувати</a>
+      @if (form.dirty) { <span class="badge badge--muted">● Є незбережені зміни</span> }
+    </div>
+  </form>
+
+  <app-confirm-dialog [open]="leaveOpen()" title="Вийти без збереження?" confirmLabel="Вийти й втратити зміни" cancelLabel="Залишитися" (confirmed)="answerLeave(true)" (cancelled)="answerLeave(false)">
+    <p>У формі є незбережені зміни.</p>
+  </app-confirm-dialog>
+</section>
+}

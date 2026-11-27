@@ -1,0 +1,95 @@
+@switch (resourceState().status) {
+  @case ('error') {
+    @if (resourceState().error?.status === 404 && !resource()) {
+      <app-not-found [what]="'Заняття «' + resourceId() + '» не знайдено'" />
+    } @else if (!resource()) {
+      <app-status-panel kind="error" [error]="resourceState().error" />
+    }
+  }
+  @case ('loading') {
+    @if (!resource()) { <app-status-panel kind="loading" title="Завантаження заняття…" /> }
+  }
+}
+@if (resource(); as r) {
+  @if (!r.isActive) {
+    <app-status-panel kind="info" title="Заняття архівовано — бронювання неможливе"><a [routerLink]="['/catalog', r.id]">Повернутися до заняття</a></app-status-panel>
+  } @else {
+    <section aria-labelledby="book-title">
+      <p><a [routerLink]="['/catalog', r.id]">← До заняття</a></p>
+      <h1 id="book-title">Бронювання заняття</h1>
+      <ol class="steps" aria-label="Кроки майстра">
+        <li [attr.aria-current]="step() === 'input' ? 'step' : null">1. Введення</li>
+        <li [attr.aria-current]="step() === 'review' ? 'step' : null">2. Підтвердження</li>
+        <li [attr.aria-current]="step() === 'submitting' ? 'step' : null">3. Надсилання</li>
+        <li [attr.aria-current]="step() === 'success' || step() === 'failed' ? 'step' : null">4. Результат</li>
+      </ol>
+      <div class="panel">
+        <h2>{{ r.title }}</h2>
+        <p><app-difficulty-badge [value]="r.details.difficulty" /> · {{ r.details.startsAt | localDateTime }}</p>
+        <dl class="details">
+          <dt>Вільно зараз{{ resourceState().status === 'loading' ? ' (оновлення…)' : '' }}</dt>
+          <dd data-testid="book-available">{{ r.available }} місць учасника</dd>
+          <dt>Ціна за місце</dt><dd>{{ r.priceMinor | money }}</dd>
+        </dl>
+      </div>
+
+      <form class="form" novalidate appFocusFirstInvalid [formGroup]="form" (ngSubmit)="step() === 'review' ? submit() : review()">
+        <div class="field">
+          <label for="b-qty">Кількість (місце учасника)</label>
+          <input id="b-qty" type="number" min="1" step="1" inputmode="numeric" formControlName="quantity" [readOnly]="!editable()"
+                 [attr.max]="r.available" [attr.aria-invalid]="!!quantityError()" aria-describedby="b-qty-err" />
+          <app-field-error fieldId="b-qty-err" [message]="quantityError()" />
+        </div>
+        <div class="field">
+          <label for="b-code">Код учасника (вигаданий)</label>
+          <input id="b-code" formControlName="customerCode" [readOnly]="!editable()" [attr.aria-invalid]="!!codeError()" aria-describedby="b-code-err" />
+          <app-field-error fieldId="b-code-err" [message]="codeError()" />
+        </div>
+        <p>Попередня сума: <strong data-testid="book-estimate">{{ estimate() === null ? '—' : (estimate() | money) }}</strong> <small class="muted">(остаточну суму фіксує API)</small></p>
+
+        @if (step() === 'review') {
+          <app-status-panel kind="info" title="Перевірте бронювання">
+            <p>{{ form.controls.quantity.value }} × {{ r.priceMinor | money }} = {{ estimate() | money }} · {{ r.title }}</p>
+          </app-status-panel>
+        }
+        <div class="row">
+          @switch (step()) {
+            @case ('review') {
+              <button type="button" (click)="back()">Змінити</button>
+              <button type="submit" class="primary">Підтвердити бронювання</button>
+            }
+            @case ('submitting') { <button type="button" class="primary" disabled aria-busy="true">Надсилання…</button> }
+            @case ('success') {}
+            @default {
+              @if (editable()) { <button type="submit" class="primary">Перевірити</button> }
+            }
+          }
+        </div>
+      </form>
+
+      <div aria-live="assertive">
+        @if (step() === 'success' && result(); as res) {
+          <app-status-panel kind="info" title="Бронювання створено">
+            <p>Заявка <code>{{ res.id }}</code>: {{ res.quantity }} місць, сума {{ res.totalMinor | money }} (зафіксовано API).</p>
+            <p class="row"><a [routerLink]="['/requests', res.id]">Відкрити заявку</a> <a routerLink="/requests">Усі бронювання</a></p>
+          </app-status-panel>
+        }
+        @if (step() === 'failed' && failure(); as f) {
+          @if (f.code === 'INSUFFICIENT_AVAILABILITY') {
+            <app-status-panel kind="error" title="Недостатньо вільних місць" [error]="f">
+              <p>Поки ви заповнювали форму, залишок змінився. Зараз вільно: {{ r.available }}. Ваше введення збережено — скоригуйте кількість і підтвердіть ще раз.</p>
+            </app-status-panel>
+          } @else {
+            <app-status-panel kind="error" [title]="uncertain() ? 'Результат невідомий' : 'Бронювання не створено'" [error]="f" />
+          }
+          @if (uncertain()) {
+            <div class="row">
+              <button type="button" class="primary" (click)="submit()">Повторити з тим самим ключем</button>
+              <small class="muted">Повтор безпечний: API не створить другу заявку з тим самим Idempotency-Key.</small>
+            </div>
+          }
+        }
+      </div>
+    </section>
+  }
+}

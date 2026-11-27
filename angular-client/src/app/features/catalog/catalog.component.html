@@ -1,0 +1,112 @@
+<section aria-labelledby="catalog-title">
+  <h1 id="catalog-title">Каталог творчих занять</h1>
+
+  <form class="filters" role="search" aria-label="Фільтри каталогу" [formGroup]="form">
+    <div class="field">
+      <label for="f-q">Пошук у назві чи описі</label>
+      <input id="f-q" type="search" formControlName="q" maxlength="120" />
+    </div>
+    <div class="field">
+      <label for="f-cat">Вид творчості</label>
+      <select id="f-cat" formControlName="categoryId">
+        <option value="">Усі</option>
+        @for (c of categories(); track c.id) {
+          <option [value]="c.id">{{ c.name }}</option>
+        }
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-diff">Складність</label>
+      <select id="f-diff" formControlName="difficulty">
+        <option value="">Будь-яка</option>
+        @for (d of difficulties; track d) {
+          <option [value]="d">{{ d | difficultyLabel }}</option>
+        }
+      </select>
+    </div>
+    <div class="field">
+      <label for="f-seats">Місць для N осіб (мін.)</label>
+      <input id="f-seats" type="number" min="1" step="1" inputmode="numeric" formControlName="seats" />
+    </div>
+    <fieldset class="field field--pair">
+      <legend>Ціна за місце, грн</legend>
+      <label for="f-min">від</label>
+      <input id="f-min" type="number" min="0" step="1" formControlName="minPrice" [attr.aria-invalid]="form.hasError('priceRange') || !!urlErrors().price" aria-describedby="err-price" />
+      <label for="f-max">до</label>
+      <input id="f-max" type="number" min="0" step="1" formControlName="maxPrice" [attr.aria-invalid]="form.hasError('priceRange') || !!urlErrors().price" aria-describedby="err-price" />
+      <app-field-error fieldId="err-price" [message]="form.getError('priceRange') ?? urlErrors().price" />
+    </fieldset>
+    <fieldset class="field field--pair">
+      <legend>Дата початку (UTC-дні, включно)</legend>
+      <label for="f-from">від</label>
+      <input id="f-from" type="date" formControlName="dateFrom" [attr.aria-invalid]="form.hasError('dateRange')" aria-describedby="err-date" />
+      <label for="f-to">до</label>
+      <input id="f-to" type="date" formControlName="dateTo" [attr.aria-invalid]="form.hasError('dateRange')" aria-describedby="err-date" />
+      <app-field-error fieldId="err-date" [message]="form.getError('dateRange') ?? urlErrors().date" />
+    </fieldset>
+    <div class="field">
+      <label for="f-sort">Сортування</label>
+      <select id="f-sort" formControlName="sort">
+        @for (s of sorts; track s) {
+          <option [value]="s">{{ sortLabels[s] }}</option>
+        }
+      </select>
+    </div>
+    <div class="field field--end">
+      <button type="button" (click)="resetFilters()">Скинути фільтри</button>
+    </div>
+  </form>
+
+  @if (parsed().warnings.length) {
+    <app-status-panel kind="info" title="Частину параметрів URL проігноровано">
+      <ul>
+        @for (w of parsed().warnings; track w) { <li>{{ w }}</li> }
+      </ul>
+    </app-status-panel>
+  }
+
+  <div class="sr-status" aria-live="polite">{{ state().refreshing ? 'Оновлення результатів…' : '' }}</div>
+
+  @if (urlErrors().price || urlErrors().date) {
+    <app-status-panel kind="info" title="Виправте фільтр, щоб виконати пошук" />
+  } @else {
+    @switch (state().status) {
+      @case ('error') {
+        <app-status-panel kind="error" title="Не вдалося завантажити каталог" [error]="state().error" [retryable]="true" (retry)="retry()" />
+      }
+      @default {
+        @if (state().data; as page) {
+          @if (page.items.length === 0 && !state().refreshing) {
+            <app-status-panel kind="empty" title="Немає занять за цими умовами">
+              <p>Змініть або скиньте фільтри. Застосовано: усі умови разом (AND).</p>
+            </app-status-panel>
+          } @else {
+            <p class="muted">
+              Знайдено: <strong data-testid="catalog-total">{{ page.total }}</strong>
+              @if (state().refreshing) { <span class="badge badge--muted"> оновлення…</span> }
+            </p>
+            <ul class="grid" [class.grid--stale]="state().refreshing" [attr.aria-busy]="!!state().refreshing" data-testid="catalog-list">
+              @for (resource of page.items; track resource.id) {
+                <li>
+                  <app-resource-card
+                    [resource]="resource"
+                    [categoryName]="categoryName(resource.categoryId)"
+                    [selected]="selection.ids().includes(resource.id)"
+                    (toggleSelected)="selection.toggle($event)"
+                  />
+                </li>
+              }
+            </ul>
+            <nav class="pager" aria-label="Сторінки каталогу">
+              <button type="button" [disabled]="filters().page <= 1" (click)="goToPage(filters().page - 1)">← Попередня</button>
+              <span>Сторінка {{ filters().page }} з {{ totalPages() }}</span>
+              <button type="button" [disabled]="filters().page >= totalPages()" (click)="goToPage(filters().page + 1)">Наступна →</button>
+            </nav>
+          }
+        } @else {
+          <app-status-panel kind="loading" title="Завантаження каталогу…" />
+        }
+      }
+    }
+  }
+</section>
